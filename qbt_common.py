@@ -43,11 +43,11 @@ def tracker_host(url):
 def setup_parser(description):
     load_dotenv(BASE / ".env")
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--host", default=os.getenv("QB_HOST", "http://localhost:8080"))
-    parser.add_argument("-u", "--user", default=os.getenv("QB_USER", "admin"))
-    parser.add_argument("-p", "--password", default=os.getenv("QB_PASSWORD"),
+    parser.add_argument("--host", default=os.getenv("QB_HOST") or "http://localhost:8080")
+    parser.add_argument("-u", "--user", default=os.getenv("QB_USER") or "admin")
+    parser.add_argument("-p", "--password", default=os.getenv("QB_PASSWORD") or None,
                         help="Prefer QB_PASSWORD in .env to keep credentials off the command line.")
-    parser.add_argument("--state-dir", type=Path, default=os.getenv("QBT_STATE_DIR", str(BASE / "state")),
+    parser.add_argument("--state-dir", type=Path, default=os.getenv("QBT_STATE_DIR") or str(BASE / "state"),
                         help="Use the same absolute path for all scheduled jobs targeting this client.")
     return parser
 
@@ -62,6 +62,9 @@ def setup_logs(mode, secrets=()):
     log_path = log_dir / f"qbittorrent-automation_{mode}_{stamp}.log"
     LOG.setLevel(logging.INFO)
     LOG.propagate = False
+    for handler in list(LOG.handlers):
+        LOG.removeHandler(handler)
+        handler.close()
 
     class Redact(logging.Formatter):
         def format(self, record):
@@ -236,10 +239,6 @@ class WebAPI:
             self.mutate("setForceStart", hashes=key, value="true")
         else:
             self.mutate("start" if self.version >= (2, 11, 0) else "resume", hashes=key)
-
-    def edit_tracker(self, key, original, replacement):
-        old_param = "url" if self.version >= (2, 13, 0) else "origUrl"
-        self.mutate("editTracker", hash=key, newUrl=replacement, **{old_param: original})
 
 
 def notify_http(method, url, label, **kwargs):

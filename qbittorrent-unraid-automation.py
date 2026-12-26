@@ -128,10 +128,12 @@ def main():
                 LOG.info("%s", summary)
                 code = 0
             except KeyboardInterrupt:
-                LOG.error("Job interrupted.")
+                summary = "Job interrupted."
+                LOG.error("%s", summary)
                 code = 130
             except OperationError as exc:
-                LOG.error("%s", exc)
+                summary = str(exc)
+                LOG.error("%s", summary)
             except (OSError, subprocess.SubprocessError, ValueError) as exc:
                 LOG.error("Job failed (%s).", type(exc).__name__)
             finally:

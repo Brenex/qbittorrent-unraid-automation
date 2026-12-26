@@ -17,7 +17,7 @@ PSEUDO_TRACKERS = {"** [DHT] **", "** [PeX] **", "** [LSD] **"}
 
 def rejection_rules():
     try:
-        rules = json.loads(os.getenv("TRACKER_REJECTIONS_JSON", "{}"))
+        rules = json.loads(os.getenv("TRACKER_REJECTIONS_JSON") or "{}")
         if not isinstance(rules, dict):
             raise ValueError
         for host, messages in rules.items():

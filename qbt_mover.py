@@ -114,7 +114,8 @@ def mover_plan(api, args):
     filters = set()
     for value in args.status_filter.split(","):
         value = value.strip()
-        filters.update(STATE_GROUPS.get(value, {value}))
+        if value:
+            filters.update(STATE_GROUPS.get(value, {value}))
 
     planned = []
     torrents = api.torrents()
@@ -209,7 +210,9 @@ def recover(api, args, path, journal, pending=()):
                 api.start(key, force)
                 wait_states(api, (key,), lambda _, state: state not in STOPPED and
                             (not force or state in FORCED), args.state_timeout)
-                LOG.info("Restored %s.", key)
+                LOG.info("Restored %s [%s].", current[key].get("name", key), key)
+            elif state is None:
+                LOG.warning("Torrent [%s] is no longer present in qBittorrent; skipping restore.", key)
             del entries[key]
             write_state(path, journal)
         except OperationError as exc:
