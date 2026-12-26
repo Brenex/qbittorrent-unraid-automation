@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run tracker auditing, confirmed pruning, or cache-aware Unraid Mover."""
 
+import argparse
 import json
 import math
 import os
@@ -11,6 +12,15 @@ from qbt_common import (LOG, OperationError, WebAPI, install_signal_handler, not
                         run_lock, setup_logs, setup_parser)
 from qbt_mover import run_mover
 from qbt_prune import scan
+
+MAX_DISCORD_LOG_BYTES = 8 * 1024 * 1024
+
+
+def _env_bool(name, default):
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip().casefold() not in {"0", "false", "no", "off"}
 
 
 def parse_args():
@@ -36,6 +46,9 @@ def parse_args():
     mover_options.add_argument("--recover", action="store_true", help="Restore torrents from a previous interrupted Mover run.")
     parser.add_argument("--discord-webhook-url", default=os.getenv("DISCORD_WEBHOOK_URL"),
                         help="Override the configured Discord webhook.")
+    parser.add_argument("--attach-log", action=argparse.BooleanOptionalAction,
+                        default=_env_bool("DISCORD_ATTACH_LOG", True),
+                        help="Attach the sanitized run log to the final Discord notification (default: enabled).")
     parser.add_argument("--healthchecks-url", default=os.getenv("HEALTHCHECKS_URL"),
                         help="Override the configured Healthchecks ping URL.")
     args = parser.parse_args()
@@ -53,20 +66,35 @@ def parse_args():
     return args
 
 
+def _read_log_for_discord(log_path):
+    for handler in LOG.handlers:
+        handler.flush()
+    size = log_path.stat().st_size
+    if size <= MAX_DISCORD_LOG_BYTES:
+        return log_path.read_bytes()
+    notice = f"[Log truncated to the last {MAX_DISCORD_LOG_BYTES // (1024 * 1024)} MiB for Discord attachment]\n".encode()
+    with log_path.open("rb") as stream:
+        stream.seek(size - (MAX_DISCORD_LOG_BYTES - len(notice)))
+        return notice + stream.read()
+
+
 def discord(args, title, description, color, log_path=None):
     if not args.discord_webhook_url:
         return
     payload = {"embeds": [{"title": title, "description": description, "color": color}],
                "allowed_mentions": {"parse": []}}
-    if log_path and os.getenv("DISCORD_ATTACH_LOG", "").casefold() == "true":
+    if log_path and args.attach_log:
         try:
-            with log_path.open("rb") as stream:
-                notify_http("POST", args.discord_webhook_url, "Discord",
-                            data={"payload_json": json.dumps(payload)},
-                            files={"files[0]": (log_path.name, stream, "text/plain")})
-            return
+            data = _read_log_for_discord(log_path)
         except OSError:
             LOG.warning("Could not open the log for Discord.")
+        else:
+            if data and notify_http(
+                "POST", args.discord_webhook_url, "Discord",
+                data={"payload_json": json.dumps(payload)},
+                files={"files[0]": (log_path.name, data, "text/plain; charset=utf-8")},
+            ):
+                return
     notify_http("POST", args.discord_webhook_url, "Discord", json=payload)
 
 
@@ -78,13 +106,22 @@ def main():
         with run_lock(args.state_dir):
             started = time.monotonic()
             health = (args.healthchecks_url or "").rstrip("/")
+            recovery_file = args.state_dir / "mover-recovery.json"
+            if args.mode == "mover" and args.recover and not (recovery_file.exists() or recovery_file.is_symlink()):
+                LOG.info("No pending Mover recovery.")
+                if health:
+                    notify_http("GET", health, "Healthchecks result")
+                return 0
             if health:
                 notify_http("GET", health + "/start", "Healthchecks start")
-            discord(args, f"qBittorrent {args.mode} started", "Maintenance job started.", 0x3498DB)
+            is_recovery = args.mode == "mover" and args.recover
+            job_label = "mover recovery" if is_recovery else args.mode
+            start_description = "Recovering interrupted Mover run." if is_recovery else "Maintenance job started."
+            discord(args, f"qBittorrent {job_label} started", start_description, 0x3498DB)
             code = 1
             summary = "Maintenance job failed. Review the local log."
             try:
-                if args.apply and (args.state_dir / "mover-recovery.json").exists():
+                if args.apply and recovery_file.exists():
                     raise OperationError("Complete pending Mover recovery before applying pruning.")
                 with WebAPI(args) as api:
                     summary = run_mover(api, args) if args.mode == "mover" else scan(api, args)
@@ -100,7 +137,7 @@ def main():
             finally:
                 if health:
                     notify_http("GET", health + ("/fail" if code else ""), "Healthchecks result")
-                discord(args, f"qBittorrent {args.mode} finished",
+                discord(args, f"qBittorrent {job_label} finished",
                         f"{summary}\nDuration: {time.monotonic() - started:.1f} s.",
                         0xFF0000 if code else 0x00AA55, log_path)
             return code

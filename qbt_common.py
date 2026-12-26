@@ -245,7 +245,9 @@ class WebAPI:
 def notify_http(method, url, label, **kwargs):
     try:
         response = requests.request(method, url, timeout=TIMEOUT, allow_redirects=False, **kwargs)
-        if not 200 <= response.status_code < 300:
-            LOG.warning("%s returned HTTP %s.", label, response.status_code)
+        if 200 <= response.status_code < 300:
+            return True
+        LOG.warning("%s returned HTTP %s.", label, response.status_code)
     except (requests.RequestException, ValueError) as exc:
         LOG.warning("%s failed (%s).", label, type(exc).__name__)
+    return False

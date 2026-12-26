@@ -57,8 +57,8 @@ The recovery record survives a killed process. Keep the state directory on persi
 ## Scheduling and notifications
 
 - Run audit and Mover as separate jobs. Use separate Healthchecks ping URLs via each job's environment or `--healthchecks-url`. An unsuccessful operation exits nonzero and sends `/fail` when configured. A duplicate invocation exits nonzero without replacing the running job's health signal. A notification delivery failure is logged separately.
-- Logs are retained for seven days under `logs/`. Tracker failure reports contain torrent names, tracker hostnames, and status codes. Discord attachments are off by default. Set `DISCORD_ATTACH_LOG=true` to include the sanitized log in the final notification. The attachment still includes torrent names.
-- Set `DISCORD_WEBHOOK_URL` for optional start and result messages. Tracker scan warnings also generate at most one Unraid notification per run.
+- Logs are retained for seven days under `logs/`. Tracker failure reports contain torrent names, tracker hostnames, and status codes. The sanitized run log is attached to the final Discord notification by default (truncated to 8 MiB if oversized). Set `DISCORD_ATTACH_LOG=false` or pass `--no-attach-log` to disable attachments. The attachment still includes torrent names.
+- Set `DISCORD_WEBHOOK_URL` for optional start and result messages. Running `mover --recover` when no pending recovery record exists exits quietly without sending Discord notifications. Tracker scan warnings also generate at most one Unraid notification per run.
 
 ## References
 
