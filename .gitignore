@@ -1,3 +1,5 @@
+.plex-token
+
 # Runtime state and logs
 logs/
 state/
