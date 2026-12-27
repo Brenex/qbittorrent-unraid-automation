@@ -26,7 +26,7 @@ Set `QB_HOST`, `QB_USER`, and `QB_PASSWORD` in `.env`. The scripts load the file
 
 - `audit` is the default. It reports tracker issues and lists matching torrents without deleting anything. `prune` without `--apply` previews the matched candidates. Both may send notifications if configured.
 - Before pruning, set `TRACKER_REJECTIONS_JSON` in `.env` using the actual lowercase tracker hostname (or `"*"` for all trackers) and torrent-level rejection messages. Matching ignores case and outer whitespace, and supports `*`/`?` wildcards (for example, `"unregistered torrent:*"` for trackers that append trump reasons or URLs). Confirm that each configured phrase means **the torrent hash is unregistered** on that tracker. Account, passkey, timeout, and generic server errors are unsuitable. The example is intentionally inactive.
-- Every real tracker must explicitly reject the torrent. A healthy, unknown, unreachable, updating, or unconfigured tracker blocks removal.
+- Every real tracker must explicitly reject the torrent. A healthy, unknown, unreachable, updating, or unconfigured tracker blocks removal. For qBittorrent 5.x trackers that expose multiple endpoints (such as IPv4 and IPv6), any working or updating endpoint blocks removal, while an uncontacted secondary endpoint does not prevent a rejection on the active endpoint.
 - `prune --apply` rechecks each matched candidate immediately before removing its torrent entry in a single run. Add `--delete-files` only when you also want qBittorrent to delete the download payload. If another torrent or application references the exact same pathname, that reference may lose access to the file. Payload deletion is delegated to qBittorrent.
 - Note that `mover` mode does not run pruning—invoke `prune --apply` (and optionally `--delete-files`) as its own command or scheduled job if you want unregistered torrents removed alongside Mover.
 - A failed or ambiguous deletion exits with an error.
@@ -57,9 +57,17 @@ The recovery record survives a killed process. Keep the state directory on persi
 
 ## Scheduling and notifications
 
-- Run audit and Mover as separate jobs. Use separate Healthchecks ping URLs via each job's environment or `--healthchecks-url`. An unsuccessful operation exits nonzero and sends `/fail` when configured. A duplicate invocation exits nonzero without replacing the running job's health signal. A notification delivery failure is logged separately.
-- Logs are retained for seven days under `logs/`. Tracker failure reports contain torrent names, tracker hostnames, and status codes. The sanitized run log is attached to the final Discord notification by default (truncated to 8 MiB if oversized). Set `DISCORD_ATTACH_LOG=false` or pass `--no-attach-log` to disable attachments. The attachment still includes torrent names.
-- Set `DISCORD_WEBHOOK_URL` for optional start and result messages. Running `mover --recover` when no pending recovery record exists exits quietly without sending Discord notifications. Tracker scan warnings also generate at most one Unraid notification per run.
+- Run audit/prune and Mover as separate jobs (or invoke `prune --apply` before `mover` in the same User Script). Use separate Healthchecks ping URLs via each job's environment or `--healthchecks-url` when running separate schedules. An unsuccessful operation exits nonzero and sends `/fail` when configured. A duplicate invocation exits nonzero without replacing the running job's health signal. A notification delivery failure is logged separately.
+- Logs are retained for seven days under `logs/`. Tracker failure reports contain torrent names, tracker hostnames, and status codes. The sanitized run log is attached to the final Discord notification by default (truncated to 8 MiB if oversized, falling back to a plain embed if attachment upload fails). Set `DISCORD_ATTACH_LOG=false` or pass `--no-attach-log` to disable attachments. The attachment still includes torrent names.
+- Set `DISCORD_WEBHOOK_URL` for optional start and result messages (including safe operational error messages on failure). Running `mover --recover` when no pending recovery record exists exits quietly without sending Discord notifications, and active recovery runs use distinct recovery titles. Tracker scan warnings also generate at most one Unraid notification per run.
+
+## Tests
+
+Run the unit test suite from the repository root:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
 
 ## References
 
