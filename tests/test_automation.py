@@ -73,7 +73,7 @@ class TestPrune(unittest.TestCase):
         ]
         fp, failures = qbt_prune.classify(trackers, rules)
         self.assertIsNotNone(fp)
-        self.assertEqual(failures, {("tracker.example.com", 4)})
+        self.assertEqual(failures, {("tracker.example.com", 4, "Unregistered Torrent")})
 
         # Second healthy tracker must block eligibility
         trackers.append({"url": "https://other.example.com/announce", "status": 2, "msg": ""})
@@ -153,10 +153,12 @@ class TestPrune(unittest.TestCase):
         args = type("Args", (), {"apply": True, "delete_files": True})()
         with patch.dict(os.environ, {
             "TRACKER_REJECTIONS_JSON": '{"*":["unregistered torrent","unregistered torrent:*"]}'
-        }, clear=False), patch.object(qbt_prune, "notify_tracker_issues"):
+        }, clear=False), patch.object(qbt_prune, "notify_tracker_issues"), \
+             self.assertLogs("qbt-unraid", level="WARNING") as captured:
             summary = qbt_prune.scan(api, args)
         self.assertEqual(summary, "1 torrent(s) with tracker issues, 1 matched, 1 removed.")
         self.assertEqual(api.deleted, [("delete", {"hashes": h1, "deleteFiles": "true"})])
+        self.assertIn("tracker landof.tv status 4: Unregistered torrent", "\n".join(captured.output))
 
 
 class TestMover(unittest.TestCase):

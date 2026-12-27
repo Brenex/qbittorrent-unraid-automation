@@ -53,9 +53,8 @@ def classify(trackers, rules):
         message = row.get("msg")
         if type(status) is not int or not isinstance(message, str):
             raise OperationError("qBittorrent returned incomplete tracker status data.")
-        if status in (4, 5, 6):
-            failures.add((host, status))
-        message = message.strip().casefold()
+        raw_message = message.strip()
+        message = raw_message.casefold()
         accepted = rules.get(host, set()) | rules.get("*", set())
         endpoints = row.get("endpoints", [])
         # Some qBittorrent versions expose the underlying announces separately.
@@ -63,16 +62,21 @@ def classify(trackers, rules):
             raise OperationError("qBittorrent returned invalid tracker endpoint data.")
         endpoint_messages = []
         endpoint_blocks = False
+        failure_message = raw_message
         for endpoint in endpoints:
             ep_status = endpoint.get("status")
             ep_msg = endpoint.get("msg")
             if ep_status == 2 or endpoint.get("updating") is True:
                 endpoint_blocks = True
                 break
+            if ep_status in (4, 5, 6) and isinstance(ep_msg, str) and not failure_message and ep_msg.strip():
+                failure_message = ep_msg.strip()
             if ep_status in (4, 5) and isinstance(ep_msg, str):
                 ep_norm = ep_msg.strip().casefold()
                 if _message_matches(ep_norm, accepted):
                     endpoint_messages.append(ep_norm)
+        if status in (4, 5, 6):
+            failures.add((host, status, failure_message))
         top_matches = status in (4, 5) and row.get("updating") is not True and _message_matches(message, accepted)
         if endpoint_blocks or row.get("updating") is True or not (top_matches or endpoint_messages):
             eligible = False
@@ -104,8 +108,11 @@ def scan(api, args):
         fingerprint, failures = classify(api.trackers(key), rules)
         if failures:
             issues += 1
-            for host, status in sorted(failures):
-                LOG.warning("%s [%s] tracker %s status %s", name, key, host, status)
+            for host, status, msg in sorted(failures):
+                if msg:
+                    LOG.warning("%s [%s] tracker %s status %s: %s", name, key, host, status, msg)
+                else:
+                    LOG.warning("%s [%s] tracker %s status %s", name, key, host, status)
         if fingerprint:
             candidates[key] = (name, fingerprint)
             LOG.info("Matched rejection for %s [%s].", name, key)
