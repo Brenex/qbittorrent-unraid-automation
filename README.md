@@ -24,11 +24,12 @@ Set `QB_HOST`, `QB_USER`, and `QB_PASSWORD` in `.env`. The scripts load the file
 .venv/bin/python qbittorrent-unraid-automation.py prune --apply
 ```
 
-- `audit` is the default. It reports tracker issues and records observations locally. `prune` without `--apply` previews the confirmed candidates. Both may send notifications if configured.
+- `audit` is the default. It reports tracker issues and lists matching torrents without deleting anything. `prune` without `--apply` previews the matched candidates. Both may send notifications if configured.
 - Before pruning, set `TRACKER_REJECTIONS_JSON` in `.env` using the actual lowercase tracker hostname (or `"*"` for all trackers) and torrent-level rejection messages. Matching ignores case and outer whitespace, and supports `*`/`?` wildcards (for example, `"unregistered torrent:*"` for trackers that append trump reasons or URLs). Confirm that each configured phrase means **the torrent hash is unregistered** on that tracker. Account, passkey, timeout, and generic server errors are unsuitable. The example is intentionally inactive.
-- Every real tracker must explicitly reject the torrent. A healthy, unknown, unreachable, updating, or unconfigured tracker blocks removal. A failed scan clears its accumulated evidence. The same evidence must be observed on separate successful runs at least one hour apart by default, with a seven-day maximum history. qBittorrent may return cached tracker status. Use `--confirmation-hours` to set an interval longer than the normal announce interval if needed.
-- `prune --apply` rechecks each candidate immediately before removing its torrent entry. Add `--delete-files` only when you also want qBittorrent to delete the download payload. If another torrent or application references the exact same pathname, that reference may lose access to the file. Payload deletion is delegated to qBittorrent.
-- A failed or ambiguous deletion exits with an error. An attempted candidate must build fresh confirmation history before automatic removal can be tried again.
+- Every real tracker must explicitly reject the torrent. A healthy, unknown, unreachable, updating, or unconfigured tracker blocks removal.
+- `prune --apply` rechecks each matched candidate immediately before removing its torrent entry in a single run. Add `--delete-files` only when you also want qBittorrent to delete the download payload. If another torrent or application references the exact same pathname, that reference may lose access to the file. Payload deletion is delegated to qBittorrent.
+- Note that `mover` mode does not run pruning—invoke `prune --apply` (and optionally `--delete-files`) as its own command or scheduled job if you want unregistered torrents removed alongside Mover.
+- A failed or ambiguous deletion exits with an error.
 
 ## Mover
 

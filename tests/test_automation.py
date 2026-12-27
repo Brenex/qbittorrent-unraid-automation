@@ -103,6 +103,61 @@ class TestPrune(unittest.TestCase):
             with self.assertRaises(qbt_common.OperationError):
                 qbt_prune.rejection_rules()
 
+    def test_classify_handles_multi_endpoint_responses(self):
+        rules = {"*": {"unregistered torrent", "unregistered torrent:*"}}
+        # IPv4 rejected, IPv6 unreachable/not contacted -> eligible
+        trackers = [{
+            "url": "https://please.passthepopcorn.me/abc/announce",
+            "status": 4,
+            "msg": "Unregistered torrent: Trump: Superior Source",
+            "updating": False,
+            "endpoints": [
+                {"status": 4, "updating": False, "msg": "Unregistered torrent: Trump: Superior Source"},
+                {"status": 1, "updating": False, "msg": ""},
+            ],
+        }]
+        fp, _ = qbt_prune.classify(trackers, rules)
+        self.assertIsNotNone(fp)
+
+        # If any endpoint is Working (status 2), block removal
+        trackers[0]["endpoints"][1] = {"status": 2, "updating": False, "msg": ""}
+        fp_working, _ = qbt_prune.classify(trackers, rules)
+        self.assertIsNone(fp_working)
+
+    def test_scan_removes_immediately_on_single_run_with_apply(self):
+        h1 = "c" * 40
+
+        class DummyAPI:
+            def __init__(self):
+                self.deleted = []
+                self.present = {h1: {"name": "Deleted Movie"}}
+
+            def torrents(self, hashes=()):
+                if hashes:
+                    return {k: v for k, v in self.present.items() if k in hashes}
+                return dict(self.present)
+
+            def trackers(self, _key):
+                return [{
+                    "url": "http://landof.tv/abc/announce",
+                    "status": 4,
+                    "msg": "Unregistered torrent",
+                    "updating": False,
+                }]
+
+            def mutate(self, method, **data):
+                self.deleted.append((method, data))
+                self.present.pop(data["hashes"], None)
+
+        api = DummyAPI()
+        args = type("Args", (), {"apply": True, "delete_files": True})()
+        with patch.dict(os.environ, {
+            "TRACKER_REJECTIONS_JSON": '{"*":["unregistered torrent","unregistered torrent:*"]}'
+        }, clear=False), patch.object(qbt_prune, "notify_tracker_issues"):
+            summary = qbt_prune.scan(api, args)
+        self.assertEqual(summary, "1 torrent(s) with tracker issues, 1 matched, 1 removed.")
+        self.assertEqual(api.deleted, [("delete", {"hashes": h1, "deleteFiles": "true"})])
+
 
 class TestMover(unittest.TestCase):
     def test_relative_share_maps_container_path(self):

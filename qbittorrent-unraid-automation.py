@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Run tracker auditing, confirmed pruning, or cache-aware Unraid Mover."""
+"""Run tracker auditing, unregistered torrent pruning, or cache-aware Unraid Mover."""
 
 import argparse
 import json
-import math
 import os
 import subprocess
 import time
@@ -26,10 +25,8 @@ def _env_bool(name, default):
 def parse_args():
     parser = setup_parser(__doc__)
     parser.add_argument("mode", nargs="?", default="audit", choices=("audit", "prune", "mover"))
-    parser.add_argument("--apply", action="store_true", help="Apply confirmed removals in prune mode.")
+    parser.add_argument("--apply", action="store_true", help="Apply removals in prune mode.")
     parser.add_argument("--delete-files", action="store_true", help="Also delete payloads. Requires prune --apply.")
-    parser.add_argument("--confirmation-hours", type=float, default=1.0,
-                        help="Minimum separation between qualifying scans, in hours. Default: 1.")
     parser.add_argument("--cache-mount", action="append", default=[],
                         help="Mounted Unraid pool to scan. Repeat for multiple relevant pools.")
     parser.add_argument("--user-share-mount", default="/mnt/user", help="Host Unraid user-share root.")
@@ -54,8 +51,6 @@ def parse_args():
     args = parser.parse_args()
     if (args.apply and args.mode != "prune") or (args.delete_files and not args.apply):
         parser.error("--apply requires prune, and --delete-files requires prune --apply.")
-    if not math.isfinite(args.confirmation_hours) or not 0 < args.confirmation_hours < 168:
-        parser.error("--confirmation-hours must be greater than 0 and less than 168.")
     if args.mode == "mover":
         if not args.recover and not args.cache_mount:
             parser.error("mover requires at least one --cache-mount.")
