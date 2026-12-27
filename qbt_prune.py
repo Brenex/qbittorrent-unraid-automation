@@ -1,5 +1,6 @@
 """Audit tracker failures and optionally remove confirmed torrents."""
 
+import fnmatch
 import hashlib
 import json
 import math
@@ -21,12 +22,22 @@ def rejection_rules():
         if not isinstance(rules, dict):
             raise ValueError
         for host, messages in rules.items():
-            if (not re.fullmatch(r"[a-z0-9.-]+", host) or not isinstance(messages, list)
-                    or not messages or any(not isinstance(m, str) or not m.strip() for m in messages)):
+            if ((host != "*" and not re.fullmatch(r"[a-z0-9.-]+", host))
+                    or not isinstance(messages, list) or not messages
+                    or any(not isinstance(m, str) or not m.strip()
+                           or not m.strip().replace("*", "").replace("?", "").strip()
+                           for m in messages)):
                 raise ValueError
         return {host: {m.strip().casefold() for m in messages} for host, messages in rules.items()}
     except ValueError:
-        raise OperationError("TRACKER_REJECTIONS_JSON must map lowercase tracker hostnames to lists of exact messages.") from None
+        raise OperationError("TRACKER_REJECTIONS_JSON must map lowercase tracker hostnames (or '*') to lists of rejection patterns.") from None
+
+
+def _message_matches(message, patterns):
+    return any(
+        fnmatch.fnmatchcase(message, pattern) if ("*" in pattern or "?" in pattern) else message == pattern
+        for pattern in patterns
+    )
 
 
 def classify(trackers, rules):
@@ -47,15 +58,15 @@ def classify(trackers, rules):
         if status in (4, 5, 6):
             failures.add((host, status))
         message = message.strip().casefold()
-        accepted = rules.get(host, set())
+        accepted = rules.get(host, set()) | rules.get("*", set())
         endpoints = row.get("endpoints", [])
         # Some qBittorrent versions expose the underlying announces separately.
         if not isinstance(endpoints, list) or any(not isinstance(e, dict) for e in endpoints):
             raise OperationError("qBittorrent returned invalid tracker endpoint data.")
-        if (status not in (4, 5) or row.get("updating") is True or message not in accepted
+        if (status not in (4, 5) or row.get("updating") is True or not _message_matches(message, accepted)
                 or any(e.get("status") not in (4, 5) or e.get("updating") is not False
                        or not isinstance(e.get("msg"), str)
-                       or e["msg"].strip().casefold() not in accepted for e in endpoints)):
+                       or not _message_matches(e["msg"].strip().casefold(), accepted) for e in endpoints)):
             eligible = False
         else:
             evidence.add((url, message))

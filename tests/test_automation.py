@@ -80,6 +80,29 @@ class TestPrune(unittest.TestCase):
         fp2, _ = qbt_prune.classify(trackers, rules)
         self.assertIsNone(fp2)
 
+    def test_wildcard_message_and_host_rules(self):
+        with patch.dict(os.environ, {
+            "TRACKER_REJECTIONS_JSON": json.dumps({
+                "please.passthepopcorn.me": ["unregistered torrent:*"],
+                "*": ["unregistered torrent"],
+            })
+        }, clear=False):
+            rules = qbt_prune.rejection_rules()
+
+        ptp = [{"url": "https://please.passthepopcorn.me/abc/announce", "status": 4,
+                "msg": "Unregistered torrent: Trump: Superior Source - https://passthepopcorn.me/torrents.php?id=1"}]
+        fp_ptp, _ = qbt_prune.classify(ptp, rules)
+        self.assertIsNotNone(fp_ptp)
+
+        btn = [{"url": "http://landof.tv/abc/announce", "status": 4, "msg": "Unregistered torrent"}]
+        fp_btn, _ = qbt_prune.classify(btn, rules)
+        self.assertIsNotNone(fp_btn)
+
+        # Bare wildcard pattern must be rejected
+        with patch.dict(os.environ, {"TRACKER_REJECTIONS_JSON": '{"*": ["*"]}'}, clear=False):
+            with self.assertRaises(qbt_common.OperationError):
+                qbt_prune.rejection_rules()
+
 
 class TestMover(unittest.TestCase):
     def test_relative_share_maps_container_path(self):
